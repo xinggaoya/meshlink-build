@@ -251,6 +251,12 @@ jobs:
             libpipewire-0.3-dev \
             patchelf
 
+      # 前端构建的 prebuild 会检查 `meshlinkd` 在不在（打包要带的守护进程），
+      # 缺了就直接失败 —— 所以得先把它编出来。
+      # WinTun **不用**（Linux / macOS 的虚拟网卡是系统自带的）。
+      - name: 编译守护进程（前端构建要检查它在不在）
+        run: cargo build --release -p meshlink-daemon
+
       # Tauri 后端编译期要读 `../dist` —— 前端得先构建出来。
       - name: 构建前端
         run: pnpm build
