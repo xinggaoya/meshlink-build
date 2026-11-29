@@ -267,6 +267,22 @@ jobs:
           path: .artifacts/assets
           merge-multiple: true
 
+      - name: 定 tag
+        id: tag
+        run: |
+          # **tag 从版本号来**：ref 可能是分支（main），也可能是 tag（v0.2.0）。
+          # 只有 ref 本身就是「版本号 tag」时才用它 —— 否则一律用 v<版本号>
+          # （不然 ref=main 会发出一个叫 vmain 的 tag）。
+          #
+          # 清单里的下载地址也用这个 tag —— 两边**必须一致**，
+          # 不然清单里的 URL 指向一个不存在的 tag。
+          tag="v${{ github.event.client_payload.version || inputs.version }}"
+          case "${{ github.event.client_payload.ref || inputs.ref }}" in
+            v[0-9]*.[0-9]*.[0-9]*) tag="${{ github.event.client_payload.ref || inputs.ref }}" ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "==> tag = $tag"
+
       - name: 生成更新说明
         run: |
           node scripts/ci/release-notes.mjs "${{ github.event.client_payload.ref || inputs.ref }}" \
@@ -280,7 +296,7 @@ jobs:
           node scripts/ci/make-manifest.mjs \
             --version "${{ github.event.client_payload.version || inputs.version }}" \
             --repo "${{ env.PUBLISH_REPOSITORY }}" \
-            --tag "${{ github.event.client_payload.ref || inputs.ref }}" \
+            --tag "${{ steps.tag.outputs.tag }}" \
             --assets .artifacts/assets \
             --out .artifacts/manifest.json \
             --notes-file .artifacts/notes.md
@@ -290,20 +306,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REPOSITORY: ${{ env.PUBLISH_REPOSITORY }}
-          TAG: ${{ github.event.client_payload.ref || inputs.ref }}
+          TAG: ${{ steps.tag.outputs.tag }}
           VERSION: ${{ github.event.client_payload.version || inputs.version }}
         run: |
-          # **tag 从版本号来**：ref 可能是分支（main），也可能是 tag（v0.2.0）。
-          # 只有 ref 本身就是「版本号 tag」时才用它 —— 否则一律用 v<版本号>
-          # （不然 ref=main 会发出一个叫 vmain 的 tag）。
-          tag="v$VERSION"
-          case "$TAG" in
-            v[0-9]*.[0-9]*.[0-9]*) tag="$TAG" ;;
-          esac
-          gh release create "$tag" \
+          # **重跑同一个版本时**：先把旧的 Release 删掉
+          # （否则 `gh release create` 会因为 tag 已存在而失败）。
+          if gh release view "$TAG" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
+            echo "==> 已存在 $TAG，先删掉再发"
+            gh release delete "$TAG" --repo "$RELEASE_REPOSITORY" --yes
+          fi
+          gh release create "$TAG" \
             .artifacts/assets/* \
             .artifacts/manifest.json \
             --repo "$RELEASE_REPOSITORY" \
             --title "meshlink $VERSION" \
             --notes-file .artifacts/notes.md
-          echo "==> 发布了 $tag"
+          echo "==> 发布了 $TAG"
