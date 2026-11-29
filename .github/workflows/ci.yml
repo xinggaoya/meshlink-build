@@ -194,6 +194,79 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo fmt --all -- --check
 
+  desktop-unix:
+    # 桌面端的 **Linux / macOS** 代码路径。
+    #
+    # **为什么要单列**：桌面端的 Tauri 后端里有一堆按平台分出来的实现
+    # （抓屏 / 注入 / 显示模式 / 服务托管），它们**只在对应平台上才编译** ——
+    # Windows 上编译不到 = 坏了也不知道。
+    #
+    # 这一格跑的是**同一个**桌面端工程，只是换个平台跑 ——
+    # 跟 `desktop` 那格（Windows）跑的是同一套命令。
+    name: 桌面端（${{ matrix.label }}）
+    needs: detect
+    if: needs.detect.outputs.skip != 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            label: Linux
+          - runner: macos-latest
+            label: macOS
+    steps:
+      - name: 检出私有源码
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ needs.detect.outputs.ref }}
+          token: ${{ secrets.MESHLINK_SOURCE_TOKEN }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+
+      - name: 安装前端依赖
+        run: pnpm install
+
+      # Linux 上要 Tauri（WebKitGTK）的系统依赖；macOS 自带。
+      - name: 装 Linux 的 WebKitGTK 依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libpipewire-0.3-dev \
+            patchelf
+
+      # Tauri 后端编译期要读 `../dist` —— 前端得先构建出来。
+      - name: 构建前端
+        run: pnpm build
+
+      - name: 单元测试（Tauri 后端）
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+
+      - name: 静态检查（Tauri 后端）
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: 格式检查（Tauri 后端）
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
+
   android:
     # 安卓端（Tauri v2）：也是独立 Cargo 工程，同样不在根 workspace 里。
     #
@@ -265,8 +338,8 @@ jobs:
     #
     # 只在**兜底那条**（定时）上有意义：手动跑与脚本触发的都无所谓。
     name: 记下验过的提交
-    needs: [detect, rust, desktop, android]
-    if: always() && needs.detect.outputs.skip != 'true' && needs.rust.result == 'success' && needs.desktop.result == 'success' && needs.android.result == 'success'
+    needs: [detect, rust, desktop, desktop-unix, android]
+    if: always() && needs.detect.outputs.skip != 'true' && needs.rust.result == 'success' && needs.desktop.result == 'success' && needs.desktop-unix.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

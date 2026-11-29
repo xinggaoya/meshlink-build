@@ -134,6 +134,7 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libxdo-dev \
+            libpipewire-0.3-dev \
             patchelf
 
       # 把 meshlinkd.exe / wintun.dll / wintun-LICENSE.txt 复制进
@@ -151,6 +152,9 @@ jobs:
       # 而版本清单里要按「平台键」索引它们 —— 收集脚本顺手改成统一的名字，
       # 并写一份 index.json 说明每个文件是哪个平台的。
       - name: 收集安装包
+        # **用 bash**：Windows runner 的默认 shell 是 PowerShell，
+        # 它不认反斜杠续行（那是 bash / sh 的写法）。
+        shell: bash
         run: |
           node scripts/ci/collect-artifacts.mjs \
             "${{ matrix.key }}" \
