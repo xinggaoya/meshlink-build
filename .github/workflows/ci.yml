@@ -1,6 +1,6 @@
 name: CI
 
-# 质量门：fmt / clippy / test（三个平台）+ 前端类型检查与单测。
+# 质量门：fmt / clippy / test（三个平台）+ 两个 Tauri 工程 + 前端类型检查与单测。
 #
 # 跟 build-release.yml 一样，这个仓库**没有源码**：
 # 门禁跑的是私有仓库 xinggaoya/meshlink 的代码。
@@ -111,27 +111,22 @@ jobs:
       - name: 单元测试
         run: cargo test --workspace
 
-  apps:
-    # 两个 Tauri 工程（桌面端 / 安卓端）不在根 workspace 里 —— 单独验。
+  desktop:
+    # 桌面端（Tauri v2 + Vue 3）：独立 Rust 工程 + pnpm 前端，不在根 workspace 里。
     #
-    # 桌面端那一段要打 `meshlinkd.exe` 与 `wintun.dll` 才能进安装包，
+    # **必须先构建前端再编译 Tauri 后端** —— 后端的编译期要读 `../dist`
+    # （把前端资源嵌进二进制）。而 `pnpm build` 的 prebuild 会检查
+    # `meshlinkd.exe` 与 `wintun.dll` 在不在（打包要带的两个二进制），
     # 缺了就**直接失败**：安装包里少了守护进程的话，开机自启的计划任务照样
     # 能建出来（schtasks 不查文件），登录后启动失败，也就是开机自启静默失效。
-    name: Tauri 工程（${{ matrix.label }}）
+    name: 桌面端
     needs: detect
     if: needs.detect.outputs.skip != 'true'
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-latest
-            label: 桌面端
-            dir: apps/desktop/src-tauri
-          - runner: ubuntu-24.04
-            label: 安卓端
-            dir: apps/android/src-tauri
+    defaults:
+      run:
+        working-directory: apps/desktop
     steps:
       - name: 检出私有源码
         uses: actions/checkout@v4
@@ -156,31 +151,93 @@ jobs:
       - name: 安装前端依赖
         run: pnpm install
 
-      # 安卓端要交叉编译到安卓的 target（没有它编不过）。
-      - name: 装安卓的 Rust target
-        if: matrix.label == '安卓端'
-        run: |
-          rustup target add aarch64-linux-android armv7-linux-androideabi
+      - name: 编译守护进程（打包要用的那两个二进制之一）
+        working-directory: ${{ github.workspace }}
+        run: cargo build --release -p meshlink-daemon
+
+      - name: 下载 WinTun（另一个）
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: pwsh scripts/fetch-wintun.ps1
+
+      - name: 构建前端（顺带把两个二进制复制进 resources/）
+        run: pnpm build
 
       - name: 前端单测
+        working-directory: ${{ github.workspace }}
         run: pnpm -r test
 
       - name: 类型检查（共享界面层）
+        working-directory: ${{ github.workspace }}
         run: pnpm --filter @meshlink/ui typecheck
 
       - name: 类型检查（Web 控制台）
+        working-directory: ${{ github.workspace }}
         run: pnpm --filter @meshlink/web typecheck
 
       - name: 单元测试（Tauri 后端）
-        working-directory: ${{ matrix.dir }}
+        working-directory: apps/desktop/src-tauri
         run: cargo test
 
       - name: 静态检查（Tauri 后端）
-        working-directory: ${{ matrix.dir }}
+        working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
       - name: 格式检查（Tauri 后端）
-        working-directory: ${{ matrix.dir }}
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
+
+  android:
+    # 安卓端（Tauri v2）：也是独立 Cargo 工程，同样不在根 workspace 里。
+    #
+    # 安卓的 Tauri 后端**编译期也要读 `../dist`**，所以前端得先构建出来。
+    # 交叉编译到安卓的 target 也要装上（没有它编不过）。
+    name: 安卓端
+    needs: detect
+    if: needs.detect.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: 检出私有源码
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ needs.detect.outputs.ref }}
+          token: ${{ secrets.MESHLINK_SOURCE_TOKEN }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: 安装前端依赖
+        run: pnpm install
+
+      - name: 装安卓的 Rust target
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+
+      - name: 构建前端（Tauri 后端编译期要读它）
+        run: pnpm --filter @meshlink/android build
+
+      - name: 单元测试（Tauri 后端）
+        working-directory: apps/android/src-tauri
+        run: cargo test
+
+      - name: 静态检查（Tauri 后端）
+        working-directory: apps/android/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: 格式检查（Tauri 后端）
+        working-directory: apps/android/src-tauri
         run: cargo fmt --all -- --check
 
   mark:
@@ -188,8 +245,8 @@ jobs:
     #
     # 只在**兜底那条**（定时）上有意义：手动跑与脚本触发的都无所谓。
     name: 记下验过的提交
-    needs: [detect, rust, apps]
-    if: always() && needs.detect.outputs.skip != 'true' && needs.rust.result == 'success' && needs.apps.result == 'success'
+    needs: [detect, rust, desktop, android]
+    if: always() && needs.detect.outputs.skip != 'true' && needs.rust.result == 'success' && needs.desktop.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
