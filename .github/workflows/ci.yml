@@ -62,11 +62,17 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # cache 的键就是提交 sha：命中 = 这个提交已经验过了。
+      #
+      # `path` 是这个 action 的**必填**输入（即使是 restore 模式）——
+      # 没给会直接报错「Input required and not supplied: path」。
+      # 没命中不是错（`fail-on-cache-miss: false`），只是说明这个提交还没验过。
       - name: 读「验过的提交」
         id: cache
         uses: actions/cache/restore@v4
         with:
           key: ci-verified-${{ steps.info.outputs.sha }}
+          path: .verified
+          fail-on-cache-miss: false
 
   rust:
     # Rust 工作区：fmt / clippy / test。
