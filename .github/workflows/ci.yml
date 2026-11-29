@@ -229,6 +229,18 @@ jobs:
       - name: 安装前端依赖
         run: pnpm install
 
+      # Linux 上要 Tauri（WebKitGTK）的系统依赖 ——
+      # `tauri` 在 Linux 上是走 WebKitGTK 的，缺了连编译都过不去。
+      - name: 装 Linux 的 WebKitGTK 依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            patchelf
+
       - name: 装安卓的 Rust target
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi
