@@ -249,6 +249,7 @@ jobs:
             librsvg2-dev \
             libxdo-dev \
             libpipewire-0.3-dev \
+            libgbm-dev \
             patchelf
 
       # 前端构建的 prebuild 会检查 `meshlinkd` 在不在（打包要带的守护进程），

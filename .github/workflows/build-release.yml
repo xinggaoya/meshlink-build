@@ -135,6 +135,7 @@ jobs:
             librsvg2-dev \
             libxdo-dev \
             libpipewire-0.3-dev \
+            libgbm-dev \
             patchelf
 
       # 把 meshlinkd.exe / wintun.dll / wintun-LICENSE.txt 复制进
