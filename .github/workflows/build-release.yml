@@ -293,11 +293,12 @@ jobs:
           TAG: ${{ github.event.client_payload.ref || inputs.ref }}
           VERSION: ${{ github.event.client_payload.version || inputs.version }}
         run: |
-          # tag 必须带 v（跟发布脚本打的一致）。
-          tag="$TAG"
-          case "$tag" in
-            v*) ;;
-            *) tag="v$tag" ;;
+          # **tag 从版本号来**：ref 可能是分支（main），也可能是 tag（v0.2.0）。
+          # 只有 ref 本身就是「版本号 tag」时才用它 —— 否则一律用 v<版本号>
+          # （不然 ref=main 会发出一个叫 vmain 的 tag）。
+          tag="v$VERSION"
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) tag="$TAG" ;;
           esac
           gh release create "$tag" \
             .artifacts/assets/* \
