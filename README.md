@@ -84,6 +84,9 @@ The private repository's own scripts (`scripts/ci.ps1`,
 
 * The source is read with a **read-only** token (`MESHLINK_SOURCE_TOKEN`). It
   cannot write to the private repository.
+  **The token in use right now is a full-access personal token -- replace it
+  with a fine-grained PAT that has only `Contents: Read` on
+  `xinggaoya/meshlink`** before the first public release.
 * The workflow logs are public. A build failure prints the offending source
   line, which is a few lines of private source in a public log. Releases are
   expected to build clean; this is the accepted cost of free runners.
